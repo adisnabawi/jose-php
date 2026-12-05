@@ -1,26 +1,34 @@
 # JOSE
 
-PHP JOSE (Javascript Object Signing and Encryption) Implementation
+PHP JOSE (JavaScript Object Signing and Encryption) implementation: JWT, JWS, JWE and JWK.
 
-[![PHP Composer](https://github.com/Hailong/jose-php/actions/workflows/php.yml/badge.svg?branch=master)](https://github.com/Hailong/jose-php/actions/workflows/php.yml)
+[![PHP Composer](https://github.com/adisnabawi/jose-php/actions/workflows/php.yml/badge.svg?branch=master)](https://github.com/adisnabawi/jose-php/actions/workflows/php.yml)
 
 ## Requirements
 
-- PHP 8.0 or later
-- [phpseclib](https://phpseclib.com) 3.0.58 or later (installed by Composer)
+- PHP 8.0 or later (tested on 8.0 to 8.5)
+- [phpseclib](https://phpseclib.com) 3.0.58 or later, installed by Composer
+- The `openssl` extension (used by `JOSE_JWK::encode()`)
+
+## Installation
 
 ```
 composer require hailong/jose
 ```
 
-## Running the tests
+## Supported algorithms
 
-```
-composer install
-composer test
-```
+| | Supported | Not supported |
+|---|---|---|
+| JWS `alg` | `HS256` `HS384` `HS512` `RS256` `RS384` `RS512` `PS256` `PS384` `PS512` | `ES*` |
+| JWE `alg` | `RSA1_5` `RSA-OAEP` `RSA-OAEP-256` `dir` | `A*KW`, `ECDH-ES*` |
+| JWE `enc` | `A128CBC-HS256` `A256CBC-HS512` | `A128GCM` `A256GCM` |
+| JWK `kty` | `RSA` (public keys) | `EC`, RSA private keys in `decode()` |
 
-## Example
+## Usage
+
+Keys can be PEM strings, `JOSE_JWK` instances or phpseclib 3 key objects
+(`phpseclib3\Crypt\RSA\PublicKey` / `PrivateKey`).
 
 ### JWT
 
@@ -38,6 +46,7 @@ $jwt->toString();
 ```php
 $jwt_string = 'eyJ...';
 $jwt = JOSE_JWT::decode($jwt_string);
+$jwt->claims; # => array('foo' => 'bar')
 ```
 
 ### JWS
@@ -45,25 +54,29 @@ $jwt = JOSE_JWT::decode($jwt_string);
 #### Signing
 
 ```php
-$private_key = "-----BEGIN RSA PRIVATE KEY-----\n....";
+$private_key = file_get_contents('/path/to/private_key.pem');
 $jwt = new JOSE_JWT(array(
     'foo' => 'bar'
 ));
 $jws = $jwt->sign($private_key, 'RS256');
+$jws->toString();
 ```
-
-NOTE: `$private_key` can be `phpseclib\Crypt\RSA` instance.
 
 #### Verification
 
 ```php
-$public_key = "-----BEGIN RSA PUBLIC KEY-----\n....";
+$public_key = file_get_contents('/path/to/public_key.pem');
 $jwt_string = 'eyJ...';
 $jws = JOSE_JWT::decode($jwt_string);
-$jws->verify($public_key, 'RS256');
+$jws->verify($public_key, 'RS256'); # throws JOSE_Exception_VerificationFailed on failure
 ```
 
-NOTE: `$public_key` can be `JOSE_JWK` or `phpseclib\Crypt\RSA` instance.
+Always pass the expected algorithm as the second argument. For `HS*` algorithms it is
+required, so a token cannot switch an RSA key into an HMAC secret.
+
+```php
+$jws->verify($shared_secret, 'HS256');
+```
 
 ### JWE
 
@@ -71,7 +84,7 @@ NOTE: `$public_key` can be `JOSE_JWK` or `phpseclib\Crypt\RSA` instance.
 
 ```php
 $jwe = new JOSE_JWE($plain_text);
-$jwe->encrypt(file_get_contents('/path/to/public_key.pem'));
+$jwe->encrypt($public_key, 'RSA-OAEP-256', 'A256CBC-HS512'); # default: 'RSA1_5', 'A128CBC-HS256'
 $jwe->toString();
 ```
 
@@ -81,12 +94,13 @@ $jwe->toString();
 $jwt_string = 'eyJ...';
 $jwe = JOSE_JWT::decode($jwt_string);
 $jwe->decrypt($private_key);
+$jwe->plain_text;
 ```
 
 #### RSA-OAEP hash options
 
-`RSA-OAEP` uses SHA-1 and `RSA-OAEP-256` uses SHA-256 (RFC 7518). If the other party uses a
-different hash, pass it in `$options` to `encrypt()` or `decrypt()`:
+`RSA-OAEP` uses SHA-1 and `RSA-OAEP-256` uses SHA-256, as RFC 7518 specifies. If the other
+party uses a different hash, pass it in `$options` to `encrypt()` or `decrypt()`:
 
 ```php
 $options = array('oaep_hash' => 'sha256'); # 'mgf_hash' defaults to the same value
@@ -98,48 +112,43 @@ $jwe->decrypt($private_key, $options);
 
 #### Encode
 
-##### RSA Public Key
-
 ```php
-$public_key = new phpseclib\Crypt\RSA();
-$public_key->loadKey('-----BEGIN RSA PUBLIC KEY-----\n...');
+use phpseclib3\Crypt\PublicKeyLoader;
+
+$public_key = PublicKeyLoader::load(file_get_contents('/path/to/public_key.pem'));
 JOSE_JWK::encode($public_key); # => JOSE_JWK instance
-```
 
-##### RSA Private Key
+$private_key = PublicKeyLoader::load(file_get_contents('/path/to/private_key.pem'), $pass_phrase); # omit $pass_phrase if not encrypted
+JOSE_JWK::encode($private_key); # => JOSE_JWK instance (includes 'd')
 
-```php
-$private_key = new phpseclib\Crypt\RSA();
-$private_key->setPassword($pass_phrase); # skip if not encrypted
-$private_key->loadKey('-----BEGIN RSA PRIVATE KEY-----\n...');
-JOSE_JWK::encode($private_key); # => JOSE_JWK instance
+JOSE_JWK::encode($public_key, array('kid' => 'my-key')); # extra components
 ```
 
 #### Decode
 
-##### RSA Public Key
-
 ```php
-# public key
 $components = array(
     'kty' => 'RSA',
     'e' => 'AQAB',
     'n' => 'x9vNhcvSrxjsegZAAo4OEuo...'
 );
-JOSE_JWK::decode($components); # => phpseclib\Crypt\RSA instance
+JOSE_JWK::decode($components); # => phpseclib3\Crypt\RSA\PublicKey instance
 ```
 
-##### RSA Private Key
+RSA private keys are not supported by `decode()`.
 
-Not supported.
+#### JWK Set
 
-## Run Test
+```php
+$jwks = new JOSE_JWKSet(array($jwk1, $jwk2));
+$jwks->toString(); # => '{"keys":[...]}'
+```
 
-```bash
-git clone git://github.com/nov/jose-php.git
-cd jose
-php composer.phar install --dev
-./vendor/bin/phpunit -c test/phpunit.xml --tap
+## Running the tests
+
+```
+composer install
+composer test
 ```
 
 ## Copyright
