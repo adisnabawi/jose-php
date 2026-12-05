@@ -14,6 +14,7 @@ class JOSE_JWE extends JOSE_JWT {
     var $iv;
     var $authentication_tag;
     var $auth_data;
+    var $options = array();
 
     function __construct($input = null) {
         if ($input instanceof JOSE_JWT) {
@@ -24,7 +25,14 @@ class JOSE_JWE extends JOSE_JWT {
         unset($this->header['typ']);
     }
 
-    function encrypt($public_key_or_secret, $algorithm = 'RSA1_5', $encryption_method = 'A128CBC-HS256') {
+    /**
+     * Supported $options:
+     *   'oaep_hash' => hash for RSA-OAEP / RSA-OAEP-256 (e.g. 'sha1', 'sha256').
+     *                  Defaults to the RFC 7518 value: sha1 for RSA-OAEP, sha256 for RSA-OAEP-256.
+     *   'mgf_hash'  => MGF1 hash. Defaults to the same value as 'oaep_hash'.
+     */
+    function encrypt($public_key_or_secret, $algorithm = 'RSA1_5', $encryption_method = 'A128CBC-HS256', $options = array()) {
+        $this->options = $options;
         $this->header['alg'] = $algorithm;
         $this->header['enc'] = $encryption_method;
         if (
@@ -44,7 +52,8 @@ class JOSE_JWE extends JOSE_JWT {
         return $this;
     }
 
-    function decrypt($private_key_or_secret) {
+    function decrypt($private_key_or_secret, $options = array()) {
+        $this->options = $options;
         $this->decryptContentEncryptionKey($private_key_or_secret);
         $this->deriveEncryptionAndMacKeys();
         $this->decryptCipherText();
@@ -70,7 +79,27 @@ class JOSE_JWE extends JOSE_JWT {
         } else {
             $rsa = RSA::load($public_or_private_key);
         }
-        return $rsa->withPadding($padding_mode);
+        $rsa = $rsa->withPadding($padding_mode);
+        if ($padding_mode === RSA::ENCRYPTION_OAEP) {
+            $hash = $this->oaepHash();
+            $mgf_hash = array_key_exists('mgf_hash', $this->options) ? $this->options['mgf_hash'] : $hash;
+            $rsa = $rsa->withHash($hash)->withMGFHash($mgf_hash);
+        }
+        return $rsa;
+    }
+
+    private function oaepHash() {
+        if (array_key_exists('oaep_hash', $this->options)) {
+            return $this->options['oaep_hash'];
+        }
+        switch ($this->header['alg']) {
+            case 'RSA-OAEP':
+                return 'sha1';
+            case 'RSA-OAEP-256':
+                return 'sha256';
+            default:
+                throw new JOSE_Exception_UnexpectedAlgorithm('Unknown algorithm');
+        }
     }
 
     private function cipher() {

@@ -6,8 +6,19 @@ PHP JOSE (Javascript Object Signing and Encryption) Implementation
 
 ## Requirements
 
-phpseclib is required.
-http://phpseclib.sourceforge.net
+- PHP 8.0 or later
+- [phpseclib](https://phpseclib.com) 3.0.58 or later (installed by Composer)
+
+```
+composer require hailong/jose
+```
+
+## Running the tests
+
+```
+composer install
+composer test
+```
 
 ## Example
 
@@ -70,6 +81,17 @@ $jwe->toString();
 $jwt_string = 'eyJ...';
 $jwe = JOSE_JWT::decode($jwt_string);
 $jwe->decrypt($private_key);
+```
+
+#### RSA-OAEP hash options
+
+`RSA-OAEP` uses SHA-1 and `RSA-OAEP-256` uses SHA-256 (RFC 7518). If the other party uses a
+different hash, pass it in `$options` to `encrypt()` or `decrypt()`:
+
+```php
+$options = array('oaep_hash' => 'sha256'); # 'mgf_hash' defaults to the same value
+$jwe->encrypt($public_key, 'RSA-OAEP', 'A128CBC-HS256', $options);
+$jwe->decrypt($private_key, $options);
 ```
 
 ### JWK
