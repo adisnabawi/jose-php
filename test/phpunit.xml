@@ -1,12 +1,16 @@
-<phpunit bootstrap="bootstrap.php">
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="../vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="bootstrap.php"
+         convertDeprecationsToExceptions="true">
   <testsuites>
-    <testsuite>
+    <testsuite name="JOSE">
       <directory suffix="Test.php">.</directory>
     </testsuite>
   </testsuites>
-  <filter>
-    <whitelist addUncoveredFilesFromWhitelist="true">
-      <directory>../src</directory>
-    </whitelist>
-  </filter>
+  <coverage processUncoveredFiles="true">
+    <include>
+      <directory suffix=".php">../src</directory>
+    </include>
+  </coverage>
 </phpunit>

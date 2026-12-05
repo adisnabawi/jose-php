@@ -6,8 +6,19 @@ PHP JOSE (Javascript Object Signing and Encryption) Implementation
 
 ## Requirements
 
-phpseclib is required.
-http://phpseclib.sourceforge.net
+- PHP 8.0 or later
+- [phpseclib](https://phpseclib.com) 3.0.58 or later (installed by Composer)
+
+```
+composer require hailong/jose
+```
+
+## Running the tests
+
+```
+composer install
+composer test
+```
 
 ## Example
 
