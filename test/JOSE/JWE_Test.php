@@ -1,6 +1,7 @@
 <?php
 
 use phpseclib3\Crypt\Random;
+use phpseclib3\Crypt\RSA;
 
 class JOSE_JWE_Test extends JOSE_TestCase {
     var $plain_text;
@@ -70,6 +71,55 @@ class JOSE_JWE_Test extends JOSE_TestCase {
         $jwe->encrypt($this->rsa_keys['public'], 'RSA-OAEP-256', 'A256CBC-HS512');
         $jwe_decoded = JOSE_JWT::decode($jwe->toString());
         $this->assertEquals($this->plain_text, $jwe_decoded->decrypt($this->rsa_keys['private'])->plain_text);
+    }
+
+    // Re-wraps the CEK of a freshly encrypted JWE with an external RSA-OAEP implementation.
+    private function rewrapWithOAEP($alg, $hash) {
+        $jwe = new JOSE_JWE($this->plain_text);
+        $jwe->encrypt($this->rsa_keys['public'], $alg);
+        $rsa = RSA::load($this->rsa_keys['public'])
+            ->withPadding(RSA::ENCRYPTION_OAEP)->withHash($hash)->withMGFHash($hash);
+        $jwe->jwe_encrypted_key = $rsa->encrypt($jwe->content_encryption_key);
+        return $jwe->toString();
+    }
+
+    function testEncryptRSAOAEP_UsesSHA1() {
+        $jwe = new JOSE_JWE($this->plain_text);
+        $jwe->encrypt($this->rsa_keys['public'], 'RSA-OAEP');
+        // OpenSSL's OAEP padding is SHA-1 / MGF1-SHA-1, as RFC 7518 requires for RSA-OAEP
+        $this->assertTrue(openssl_private_decrypt($jwe->jwe_encrypted_key, $cek, $this->rsa_keys['private'], OPENSSL_PKCS1_OAEP_PADDING));
+        $this->assertEquals($jwe->content_encryption_key, $cek);
+    }
+
+    function testDecryptRSAOAEP_FromOpenSSL() {
+        $jwe = new JOSE_JWE($this->plain_text);
+        $jwe->encrypt($this->rsa_keys['public'], 'RSA-OAEP');
+        openssl_public_encrypt($jwe->content_encryption_key, $wrapped, $this->rsa_keys['public'], OPENSSL_PKCS1_OAEP_PADDING);
+        $jwe->jwe_encrypted_key = $wrapped;
+        $jwe_decoded = JOSE_JWT::decode($jwe->toString());
+        $this->assertEquals($this->plain_text, $jwe_decoded->decrypt($this->rsa_keys['private'])->plain_text);
+    }
+
+    function testDecryptRSAOAEP256_UsesSHA256() {
+        $jwe_decoded = JOSE_JWT::decode($this->rewrapWithOAEP('RSA-OAEP-256', 'sha256'));
+        $this->assertEquals($this->plain_text, $jwe_decoded->decrypt($this->rsa_keys['private'])->plain_text);
+    }
+
+    function testDecryptRSAOAEP_WithHashOption() {
+        // a non-standard sender that used SHA-256 under the RSA-OAEP header
+        $input = $this->rewrapWithOAEP('RSA-OAEP', 'sha256');
+        $jwe_decoded = JOSE_JWT::decode($input);
+        $options = array('oaep_hash' => 'sha256');
+        $this->assertEquals($this->plain_text, $jwe_decoded->decrypt($this->rsa_keys['private'], $options)->plain_text);
+    }
+
+    function testEncryptRSAOAEP_WithHashOption() {
+        $options = array('oaep_hash' => 'sha256');
+        $jwe = new JOSE_JWE($this->plain_text);
+        $jwe->encrypt($this->rsa_keys['public'], 'RSA-OAEP', 'A128CBC-HS256', $options);
+        $rsa = RSA::load($this->rsa_keys['private'])
+            ->withPadding(RSA::ENCRYPTION_OAEP)->withHash('sha256')->withMGFHash('sha256');
+        $this->assertEquals($jwe->content_encryption_key, $rsa->decrypt($jwe->jwe_encrypted_key));
     }
 
     function testEncryptDir_A128CBCHS256() {
